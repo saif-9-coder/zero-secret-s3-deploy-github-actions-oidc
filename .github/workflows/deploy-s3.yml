@@ -1,0 +1,85 @@
+name: Deploy Frontend to S3
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Required for GitHub OIDC token generation
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy to S3
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Write production .env
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_WIDGET_SCRIPT_BASE_URL: ${{ vars.VITE_WIDGET_SCRIPT_BASE_URL }}
+        run: |
+          if [ -z "${VITE_API_BASE_URL:-}" ]; then
+            echo "ERROR: GitHub variable VITE_API_BASE_URL is not set."
+            exit 1
+          fi
+          cat <<EOF > .env
+          VITE_API_BASE_URL=${VITE_API_BASE_URL}
+          VITE_WIDGET_SCRIPT_BASE_URL=${VITE_WIDGET_SCRIPT_BASE_URL:-http://${{ vars.S3_BUCKET_NAME }}.s3-website-${{ vars.AWS_REGION || 'us-east-1' }}.amazonaws.com}
+          EOF
+
+      - name: Typecheck, lint, and build
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+
+      # Long-lived immutable cache for fingerprinted Vite assets (/assets/*)
+      - name: Deploy hashed assets to S3
+        env:
+          S3_BUCKET: ${{ vars.S3_BUCKET_NAME }}
+        run: |
+          aws s3 sync dist/assets "s3://${S3_BUCKET}/assets" \
+            --delete \
+            --cache-control "public, max-age=31536000, immutable"
+
+      # Revalidate root files (index.html, embed scripts, etc.) on every request
+      - name: Deploy root files to S3
+        env:
+          S3_BUCKET: ${{ vars.S3_BUCKET_NAME }}
+        run: |
+          aws s3 sync dist "s3://${S3_BUCKET}" \
+            --delete \
+            --exclude "assets/*" \
+            --cache-control "no-cache, no-store, must-revalidate"
+
+      # Optional: clear CloudFront edge cache if a distribution ID is configured
+      - name: Invalidate CloudFront cache (optional)
+        if: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        env:
+          DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${DISTRIBUTION_ID}" \
+            --paths "/*"
