@@ -1,7 +1,7 @@
 # Zero-Secret S3 Deployments with GitHub Actions OIDC
 
 Companion code for the dev.to article:
-**[Zero-Secret S3 Deployments: Automating React/Vite Builds with GitHub Actions OIDC and AWS IAM Assume Role](DEVTO_ARTICLE_LINK)**
+**[Zero-Secret S3 Deployments: Automating React/Vite Builds with GitHub Actions OIDC and AWS IAM Assume Role](https://dev.to/saif_urrahman/zero-secret-s3-deployments-automating-reactvite-builds-with-github-actions-oidc-and-aws-iam-3p82)**
 
 Instead of storing long-lived `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` values in GitHub Secrets, this setup uses **OpenID Connect (OIDC)** so GitHub Actions exchanges a short-lived signed JWT for temporary AWS credentials scoped strictly to your `main` branch and target S3 bucket.
 
